@@ -18,8 +18,13 @@ register(new URL("./fixture/pi-stubs/hooks.mjs", import.meta.url));
 const extension = (await import("../extensions/spaces.ts")).default;
 
 const saved = { ...process.env };
+const realStdout = Object.getOwnPropertyDescriptor(process, "stdout")!;
 let root: string;
+/** The terminal of the session: a fake process.stdout that records its writes; no test writes to the real one. */
+let terminal: { isTTY: boolean | undefined; writes: string[]; write: (chunk: string) => boolean };
 beforeEach(() => {
+	terminal = { isTTY: false, writes: [], write: (chunk) => (terminal.writes.push(chunk), true) };
+	Object.defineProperty(process, "stdout", { value: terminal, configurable: true });
 	// Only the test's own spaces folder, agent home and config: none of the user's.
 	root = realpathSync(mkdtempSync(join(tmpdir(), "pi-spaces-wiring-")));
 	for (const name of ["PI_SPACES_BASE_HOME", "PI_SPACES_CONFIG", "PI_SPACE", "PI_SPACE_HOME", "PI_SPACES_COMMAND"]) delete process.env[name];
@@ -28,6 +33,7 @@ beforeEach(() => {
 	process.env.PI_CODING_AGENT_DIR = join(root, "spaces", "work", "agent");
 });
 afterEach(() => {
+	Object.defineProperty(process, "stdout", realStdout);
 	for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
 	Object.assign(process.env, saved);
 });
@@ -228,4 +234,45 @@ test("with no space to show (the base home, started plainly), neither Herdr nor 
 	} finally {
 		await herdr.close();
 	}
+});
+
+const SPACE_SET = "\x1b]7501;state=idle:id=space:app=pi-spaces:title=c3BhY2U=:msg=8J+qkCBwaS93b3Jr\x1b\\";
+const SPACE_CLEAR = "\x1b]7501;state=clear:id=space\x1b\\";
+
+test("on a TTY, the session start reports the space as an OSC 7501 child record, and the shutdown clears it", async () => {
+	terminal.isTTY = true;
+	const session = openSession();
+	await session.start();
+	assert.deepEqual(terminal.writes, [SPACE_SET]);
+	await session.shutdown();
+	assert.deepEqual(terminal.writes, [SPACE_SET, SPACE_CLEAR]);
+	await session.shutdown();
+	assert.deepEqual(terminal.writes, [SPACE_SET, SPACE_CLEAR], "a second shutdown clears nothing more");
+});
+
+test("off a TTY, no OSC 7501 is written", async () => {
+	const session = openSession();
+	await session.start();
+	await session.shutdown();
+	assert.deepEqual(terminal.writes, []);
+});
+
+test("a new session start replaces the record with the new space, and one shutdown clears it", async () => {
+	terminal.isTTY = true;
+	const session = openSession();
+	await session.start();
+	await session.start();
+	assert.deepEqual(terminal.writes, [SPACE_SET, SPACE_SET]);
+	await session.shutdown();
+	assert.deepEqual(terminal.writes, [SPACE_SET, SPACE_SET, SPACE_CLEAR]);
+});
+
+test("with no space to show (the base home, started plainly), no OSC 7501 is written", async () => {
+	terminal.isTTY = true;
+	mkdirSync(join(root, "agent"));
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+	const session = openSession();
+	await session.start();
+	await session.shutdown();
+	assert.deepEqual(terminal.writes, []);
 });

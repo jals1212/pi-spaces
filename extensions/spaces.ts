@@ -8,6 +8,7 @@ import { completeSpaceArgs, runSpaceCommand, statusText } from "../src/command.t
 import { activeProfile } from "../src/config.ts";
 import { addSpaceSection, exportSpaceInfo, spaceInfo } from "../src/context.ts";
 import { herdrAppTerminal, keepHcLabel, herdrPane, herdrSend, startHerdrToken } from "../src/herdr.ts";
+import { programStatusClear, programStatusSet } from "../src/program-status.ts";
 import { planStartup, relaunchCommand, runNow, scheduleRelaunch } from "../src/relaunch.ts";
 import { findOwnDeclaration, spacesDir } from "../src/spaces.ts";
 
@@ -54,7 +55,18 @@ export default function (pi: ExtensionAPI) {
 		label = undefined;
 		await left?.keeper.stop(); // the removal never overtakes a set
 	};
+	// The same text is also an OSC 7501 child record (`space`) in the terminal Pi runs in, whichever terminal that
+	// is (see src/program-status.ts): reported at each session start, cleared when the session ends. The stream is
+	// read when it is used, and only a TTY gets it.
+	let reported = false;
+	const clearRecord = () => {
+		if (reported) programStatusClear("space", process.stdout);
+		reported = false;
+	};
 	const publish = async (status: string | undefined) => {
+		if (status === undefined) clearRecord();
+		else reported = programStatusSet({ state: "idle", id: "space", app: "pi-spaces", title: "space", msg: status }, process.stdout) || reported;
+
 		const pane = status === undefined ? null : herdrPane(process.env);
 		const key = pane && JSON.stringify([pane.pane, pane.socket, status]);
 		if (herdr && herdr.key !== key) await stopToken();
@@ -80,6 +92,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", async () => {
 		// The sidebar token and label go with the session (the token's TTL would end it anyway), both at once.
 		await Promise.all([stopToken(), removeLabel()]);
+		clearRecord();
 	});
 
 	pi.registerCommand("space", {

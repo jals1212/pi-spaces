@@ -6,6 +6,13 @@ commands and options and a patch version fixes.
 
 ## Unreleased
 
+### Added
+
+- The space is also reported to the terminal as an OSC 7501 record (the Program Status Protocol, draft rev 0.4):
+  `id=space`, `app=pi-spaces`, the status line text as `msg`, set at session start and cleared (`state=clear`) when the
+  session ends. Written to any TTY, with no terminal detection; nothing otherwise. Herdr's token and label are
+  unchanged. `src/program-status.ts` holds the encoder and emitter.
+
 ## 0.18.1
 
 ### Fixed
