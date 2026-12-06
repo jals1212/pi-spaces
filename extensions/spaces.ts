@@ -7,7 +7,7 @@ import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent"
 import { completeSpaceArgs, runSpaceCommand, statusText } from "../src/command.ts";
 import { activeProfile } from "../src/config.ts";
 import { addSpaceSection, exportSpaceInfo, spaceInfo } from "../src/context.ts";
-import { herdrAppTerminal, keepHcLabel, herdrPane, herdrSend, startHerdrToken } from "../src/herdr.ts";
+import { programStatusClear, programStatusSet } from "../src/program-status.ts";
 import { planStartup, relaunchCommand, runNow, scheduleRelaunch } from "../src/relaunch.ts";
 import { findOwnDeclaration, spacesDir } from "../src/spaces.ts";
 
@@ -37,39 +37,25 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerFlag("space", { description: "Start Pi in this space (see /space list)", type: "string" });
 
-	// In a Herdr pane, the status line text is also the pane's `$space` sidebar token; in a herdr-app terminal, its
-	// `space` label (see src/herdr.ts). Both environments present: both are served. Read at each session start, so a
-	// moved pane or terminal gets its own.
-	let herdr: { key: string; token: ReturnType<typeof startHerdrToken> } | undefined;
-	// A label has no TTL: it is kept once per terminal and value (set again when `hc events` shows it gone), and
-	// removed from a terminal the session leaves.
-	let label: { terminal: string; value: string; keeper: ReturnType<typeof keepHcLabel> } | undefined;
-	const stopToken = async () => {
-		const left = herdr;
-		herdr = undefined;
-		await left?.token.stop();
+	// The status line text is also an OSC 7501 child record (`space`) in the terminal Pi runs in, whichever terminal that
+	// is (see src/program-status.ts): reported at each session start, cleared when the session ends. The stream is
+	// read when it is used, and only a TTY gets it.
+	let reported = false;
+	const clearRecord = () => {
+		if (reported) programStatusClear("space", process.stdout);
+		reported = false;
 	};
-	const removeLabel = async () => {
-		const left = label;
-		label = undefined;
-		await left?.keeper.stop(); // the removal never overtakes a set
-	};
-	const publish = async (status: string | undefined) => {
-		const pane = status === undefined ? null : herdrPane(process.env);
-		const key = pane && JSON.stringify([pane.pane, pane.socket, status]);
-		if (herdr && herdr.key !== key) await stopToken();
-		if (pane && key && !herdr) herdr = { key, token: startHerdrToken(status as string, { send: herdrSend(pane) }) };
+	const publish = (status: string | undefined) => {
+		if (status === undefined) clearRecord();
+		else reported = programStatusSet({ state: "idle", id: "space", app: "pi-spaces", title: "space", msg: status }, process.stdout) || reported;
 
-		const terminal = status === undefined ? null : herdrAppTerminal(process.env);
-		if (label && (label.terminal !== terminal || label.value !== status)) await removeLabel();
-		if (terminal && status !== undefined && !label) label = { terminal, value: status, keeper: keepHcLabel(terminal, status) };
 	};
 
 	pi.on("session_start", async (_event, ctx) => {
 		// Without a matching profile this Pi is plain pi, as pi-space names it.
 		const status = statusText(dir, getAgentDir(), profile?.name ?? "pi");
 		ctx.ui.setStatus("space", status);
-		await publish(status);
+		publish(status);
 		if (warning !== undefined && !warned) {
 			warned = true;
 			if (ctx.hasUI) ctx.ui.notify(`pi-spaces: ${warning}`, "warning");
@@ -77,9 +63,8 @@ export default function (pi: ExtensionAPI) {
 		}
 	});
 
-	pi.on("session_shutdown", async () => {
-		// The sidebar token and label go with the session (the token's TTL would end it anyway), both at once.
-		await Promise.all([stopToken(), removeLabel()]);
+	pi.on("session_shutdown", () => {
+		clearRecord();
 	});
 
 	pi.registerCommand("space", {
