@@ -10,8 +10,14 @@ commands and options and a patch version fixes.
 
 - The space is also reported to the terminal as an OSC 7501 record (the Program Status Protocol, draft rev 0.4):
   `id=space`, `app=pi-spaces`, the status line text as `msg`, set at session start and cleared (`state=clear`) when the
-  session ends. Written to any TTY, with no terminal detection; nothing otherwise. Herdr's token and label are
-  unchanged. `src/program-status.ts` holds the encoder and emitter.
+  session ends. Written to any TTY, with no terminal detection; nothing otherwise. `src/program-status.ts` holds the
+  encoder and emitter.
+
+### Removed
+
+- The Herdr channels: the pane's `$space` token over Herdr's socket (`HERDR_SOCKET_PATH`) and the herdr-app terminal's
+  `space` label (`hc label`, kept with `hc events`). OSC 7501 is now the only report to the terminal; a herdr-core
+  terminal keeps it as `records.space`. `src/herdr.ts` is gone.
 
 ## 0.18.1
 

@@ -27,7 +27,7 @@ pi-spaces ships as two independent npm packages. They read the same spaces and t
 | Package | `pi-spaces` | `pi-spaces-cli` |
 | Install | `pi install npm:pi-spaces` | `npm install -g pi-spaces-cli` |
 | Where you use it | Inside Pi | In your shell, before Pi starts |
-| What it gives you | `/space` (list, create, switch, rename, remove), `pi --space <name>`, the `🪐` status line, the [`<pi_space>` prompt section](#what-the-model-is-told), the [Herdr sidebar](#commands-in-pi) and the [`pi-spaces` skill](#the-pi-spaces-skill) | A picker of the spaces of every profile, `new`, `setup`, `rename`, `remove`, `migrate`, package commands across spaces (`update --every`), shell completion |
+| What it gives you | `/space` (list, create, switch, rename, remove), `pi --space <name>`, the `🪐` status line, the [`<pi_space>` prompt section](#what-the-model-is-told), the [terminal status (OSC 7501)](#commands-in-pi) and the [`pi-spaces` skill](#the-pi-spaces-skill) | A picker of the spaces of every profile, `new`, `setup`, `rename`, `remove`, `migrate`, package commands across spaces (`update --every`), shell completion |
 | Works on its own | Always | With a profile whose `commands.space` has `{home}` (see below) |
 
 ### Which one do I need?
@@ -118,45 +118,7 @@ A new space is a folder with an `agent/` folder inside it, empty except for `age
 
 The status line shows `🪐 <profile>/<name>` while a space is active: the name `pi-space` takes, with the [profile](#profiles) of the running Pi (`pi` when no profile matches its base home), so `🪐 launcher/work` and `🪐 pi/work` are told apart. `/space` cannot change the profile: a switch starts the same program again. In the base home it shows `🪐 <profile>/base` when pi-spaces opened it (`pi --space base`, `pi-space pi/base`, or `/space switch base`), and nothing when Pi was started plainly. 🪐 is pi-spaces' own emoji.
 
-**Terminal status (OSC 7501)**: the same text is also reported to the terminal Pi runs in as a child record of the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status.md) (OSC 7501, draft rev 0.4): `id=space`, `app=pi-spaces`, `title=space`, `state=idle` and the status line text as `msg`, base64 as the protocol says. It is written whenever Pi's output is a TTY, with no detection of the terminal (a terminal ignores an OSC it does not know, and one that supports the protocol, such as Rex, shows the record), and removed (`state=clear:id=space`) when the session ends. Nothing is written when the output is not a TTY. Display only: it does not touch the agent's own record (`gentle-shell` reports that one), and Herdr's sidebar below does not depend on it.
-
-**Herdr sidebar**: the same text also shows in [Herdr](https://herdr.dev)'s Agents sidebar, next to the agent. Display only: the agent's state in Herdr does not change.
-
-- In a Herdr pane (`HERDR_ENV=1`, `HERDR_PANE_ID`, `HERDR_SOCKET_PATH`) it is the pane's `space` metadata token, reported again every 10 seconds with a 30-second TTL, so it goes away when Pi does, and cleared when the session ends. To show it, add `$space` to a row of the Agents sidebar in Herdr's `config.toml`, then run `herdr server reload-config`:
-
-  ```toml
-  [ui.sidebar.agents]
-  rows = [
-    ["state_icon", "machine", "workspace", "tab"],
-    ["agent", "$space"],
-  ]
-  ```
-
-- In a terminal of the Herdr app (herdr-core sets `HC_TERMINAL_ID`) it is the terminal's `space` label, set with `hc label <terminal> space=<text>`. While the session lasts it follows `hc events --terminal <terminal>` and sets the label again when it goes missing or changes: a set that failed while herdr-core was starting, or a core restarted when the Herdr app closed and opened. When that stream ends it follows it again (after 1, 2, 5, 10, then every 30 seconds), and its first snapshot restores the label. A label has no TTL: the session removes it when it ends, and a session that starts in another terminal first removes it from the one it leaves, so a Pi killed without ending can leave the label until the next session replaces it. Both sidebars are served when both environments are present. The Herdr app's shipped Agents panel does not show labels, so showing it takes a copy of that panel (mods and layouts shipped with Herdr are read-only; a clone is yours):
-
-  1. Clone the layout you use and the `agents` mod:
-
-     ```sh
-     herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
-     herdr-app do mod.clone '{"name":"agents","as":"my-agents"}'
-     ```
-
-  2. In `~/.config/herdr-app/layouts/my-layout.json`, point the Agents block to the clone: `"content": { "mod": "my-agents" }`.
-  3. In `~/.config/herdr-app/mods/my-agents/main.js`, import `terminals` from `"herdr"`, read each terminal's labels by address, and add the space to the agent's row when it has a `space` label:
-
-     ```js
-     // where the rows are built: the labels of every terminal, by address
-     const labelsOf = new Map(terminals().map((x) => [x.address, x.labels ?? {}]))
-
-     // in the row of agent `a` (`t` is the mod's theme())
-     const space = labelsOf.get(a.address)?.space ?? ''
-     // ...the row...
-       .when(Boolean(space), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(space)))
-     ```
-
-  4. Check the mod, which the app reloads on save: `herdr-app check ~/.config/herdr-app/mods/my-agents`.
-
-  To try the mod without Pi, set a label by hand in a Herdr app terminal with `hc label "$HC_TERMINAL_ID" space="🪐 pi/test"`, and remove it with `hc label "$HC_TERMINAL_ID" space=`.
+**Terminal status (OSC 7501)**: the same text is also reported to the terminal Pi runs in as a child record of the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status.md) (OSC 7501, draft rev 0.4): `id=space`, `app=pi-spaces`, `title=space`, `state=idle` and the status line text as `msg`, base64 as the protocol says. It is written whenever Pi's output is a TTY, with no detection of the terminal (a terminal ignores an OSC it does not know, and one that supports the protocol, such as Rex, shows the record), and removed (`state=clear:id=space`) when the session ends. Nothing is written when the output is not a TTY. Display only: it does not touch the agent's own record (`gentle-shell` reports that one). It is the only channel to the terminal: pi-spaces sends nothing to Herdr's socket and runs no `hc label`. A terminal built on herdr-core keeps the record in the terminal's `records.space` (see `hc get <terminal> --json`), where a Herdr app mod can read it.
 
 Choosing an argument such as `switch` from the `/space ` suggestions only fills the line; press Enter again to run it. `/space` and Enter opens the picker in one step.
 
