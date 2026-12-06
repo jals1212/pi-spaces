@@ -6,6 +6,8 @@ commands and options and a patch version fixes.
 
 ## Unreleased
 
+## 0.19.0
+
 ### Added
 
 - The space is also reported to the terminal as an OSC 7501 record (the Program Status Protocol, draft rev 0.4):
